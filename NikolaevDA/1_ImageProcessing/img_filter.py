@@ -13,7 +13,7 @@ class ImageFilter(ABC):
     @staticmethod
     def get_filter(args):
         filters = {
-            'resize': lambda: Resize(args.width, args.height),
+            'resize': lambda: Resize(args.width, args.height, args.scale),
             'gray': lambda: RGB2GrayScale(),
             'antique': lambda: Antique(args.vignette),
             'fade': lambda: FadeColor(args.fade),
@@ -35,17 +35,29 @@ class RGB2GrayScale(ImageFilter):
         return to_uint8(to_gray(image))
 
 class Resize(ImageFilter):
-    def __init__(self, width, height):
-            if width is None or height is None:
-                raise ValueError("для фильтра resize нужно указать --width и --height")
-            if width <= 0 or height <= 0:
-                raise ValueError("ширина и высота должны быть положительными")
+    def __init__(self, width, height, scale):
+            if scale is not None:
+                if width is not None or height is not None:
+                    raise ValueError("укажите либо --scale, либо --width и --height")
+                if scale <= 0:
+                    raise ValueError("scale должен быть положительным")
+            else:
+                if width is None or height is None:
+                    raise ValueError("для фильтра resize нужно указать --scale или --width и --height")
+                if width <= 0 or height <= 0:
+                    raise ValueError("ширина и высота должны быть положительными")
             self.width = width
             self.height = height
+            self.scale = scale
 
     def apply_filter(self, image):
         src_h, src_w = image.shape[:2]
-        dst_h, dst_w = self.height, self.width
+
+        if self.scale is not None:
+            dst_w = max(1, round(src_w * self.scale))
+            dst_h = max(1, round(src_h * self.scale))
+        else:
+            dst_h, dst_w = self.height, self.width
 
         y = (np.arange(dst_h) * (src_h / dst_h)).astype(np.int32) #(dst_h, 1)
         x = (np.arange(dst_w) * (src_w / dst_w)).astype(np.int32) #(1, dst_w)

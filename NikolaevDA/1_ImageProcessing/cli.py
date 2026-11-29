@@ -24,6 +24,7 @@ def cli_argument_parser():
 
     parser.add_argument("--width", type=int, help="width of the resized image")
     parser.add_argument("--height", type=int, help="height of the resized image")
+    parser.add_argument("--scale", type=float, help="scale of the resized image")
     parser.add_argument("--fade", type=float, default=0.5, help="the strength of the fade of the image")
     parser.add_argument("--grain", type=float, default=12, help="the strength of the grain on the image")
     parser.add_argument("--seed", type=int, help="seed of the rng")
