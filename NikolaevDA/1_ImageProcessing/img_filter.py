@@ -20,7 +20,7 @@ class ImageFilter(ABC):
             'film': lambda: Film(args.grain, args.seed),
             'matte': lambda: Matte(args.radius, args.softness),
             'old': lambda: OldPhoto(args.intensity, args.scratches, args.seed),
-            'neon': lambda: Neon(),
+            'neon': lambda: Neon(args.glow),
         }
         if args.filter not in filters:
             raise ValueError(f'Неизвестный фильтр: {args.filter}')
@@ -181,30 +181,65 @@ class OldPhoto(ImageFilter):
         return to_uint8(img)
 
 class Neon(ImageFilter):
-    def apply_filter(self, image):
-        img_gray = image.astype(np.float32)
-        if len(img_gray.shape) == 3:
-            img_gray = to_gray(image)
-
-        kernel_x = np.array([[-1, 0, 1], [-2, 0, 2], [-1, 0, 1]], dtype=np.float32)
-        kernel_y = kernel_x.T
-
-        h, w = img_gray.shape
-        padded = np.pad(img_gray, 1, mode='edge')
+    def __init__(self, glow = 1.5):
+        self.color = np.array((255, 0, 255), dtype=np.float32)
+        if (glow <= 0):
+            raise ValueError("glow should be >0")
+        self.glow = glow
         
-        gx = np.zeros_like(img_gray)
-        gy = np.zeros_like(img_gray)
+    @staticmethod
+    def _gaussian_kernel(k, sigma):
+        r = k // 2
+        x = np.arange(-r, r + 1, dtype=np.float32)
+        kernel = np.exp(-(x ** 2) / (2.0 * sigma ** 2))
+        kernel /= kernel.sum()
+        return kernel
 
-        for i in range(3):
-            for j in range(3):
-                gx += padded[i:i+h, j:j+w] * kernel_x[i, j]
-                gy += padded[i:i+h, j:j+w] * kernel_y[i, j]
+    @classmethod
+    def _gaussian_blur(cls, arr, k, sigma):
+        kernel = cls._gaussian_kernel(k, sigma)
+        r = k // 2
+        H, W = arr.shape
 
-        magnitude = np.sqrt(gx**2 + gy**2)
-        edges = to_uint8(magnitude)
+        padded_h = np.pad(arr, ((0, 0), (r, r)), mode='edge')
+        tmp = np.zeros_like(arr, dtype=np.float32)
+        for i in range(k):
+            tmp += padded_h[:, i:i + W] * kernel[i]
 
-        neon = np.zeros((*edges.shape, 3), dtype=np.uint8)
-        neon[:, :, 0] = np.clip(edges * 1.0, 0, 255).astype(np.uint8)
-        neon[:, :, 1] = np.clip(edges * 0.2, 0, 255).astype(np.uint8)
-        neon[:, :, 2] = np.clip(edges * 1.5, 0, 255).astype(np.uint8)
-        return neon
+        padded_v = np.pad(tmp, ((r, r), (0, 0)), mode='edge')
+        result = np.zeros_like(arr, dtype=np.float32)
+        for i in range(k):
+            result += padded_v[i:i + H, :] * kernel[i]
+
+        return result
+        
+    def apply_filter(self, image):
+        gray = to_gray(image).astype(np.float32)
+        
+        Gx = np.zeros_like(gray)
+        Gy = np.zeros_like(gray)
+        Gx[:, 1:-1] = gray[:, 2:] - gray[:, :-2]
+        Gy[1:-1, :] = gray[2:, :] - gray[:-2, :]
+
+        G = np.sqrt(Gx ** 2 + Gy ** 2)
+
+        if G.max() > 0:
+            G = G / G.max()
+        G = G ** 0.9
+
+        glow_narrow = self._gaussian_blur(G, k=5,  sigma=2.5)
+        glow_medium = self._gaussian_blur(G, k=15, sigma=4.0)
+        glow_wide   = self._gaussian_blur(G, k=41, sigma=11.0)
+
+        WHITE = np.array((255, 255, 255), dtype=np.float32)
+
+        core   = G[..., None] * WHITE * 1.2
+        narrow = glow_narrow[..., None] * self.color * 0.8
+        medium = glow_medium[..., None] * self.color * 0.4
+        wide   = glow_wide[..., None] * self.color * 0.35
+
+        neon = core + narrow + medium + wide
+
+        result = image.astype(np.float32) + neon * self.glow
+
+        return np.clip(result, 0, 255).astype(np.uint8)    
