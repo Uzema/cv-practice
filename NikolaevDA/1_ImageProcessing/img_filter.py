@@ -155,11 +155,29 @@ class OldPhoto(ImageFilter):
         img = image.astype(np.float64)
         img += rng.normal(0, self.intensity * 255, (h, w, 1))
         thickness = max(1, w // 800)
+
         for _ in range(self.scratches):
-            x = rng.integers(0, w)
+            x0 = rng.integers(0, w)
             y0 = rng.integers(0, h)
-            y1 = y0 + rng.integers(h // 5, h)
-            img[y0:y1, x:x + thickness] = img[y0:y1, x:x + thickness] * 0.85 + 255 * 0.15
+            length = rng.integers(h // 5, h)
+            angle = rng.uniform(0, 2 * np.pi)
+
+            #светлая 70% или тёмная 30% царапина
+            target = 255 if rng.random() < 0.7 else 0
+            alpha = rng.uniform(0.1, 0.4)
+
+            dx, dy = np.sin(angle), np.cos(angle)
+            t = np.arange(length)
+
+            for k in range(thickness):
+                xs = np.rint(x0 + t * dx + k * dy).astype(int)
+                ys = np.rint(y0 + t * dy - k * dx).astype(int)
+
+                inside = (xs >= 0) & (xs < w) & (ys >= 0) & (ys < h)
+                xs, ys = xs[inside], ys[inside]
+
+                img[ys, xs] = img[ys, xs] * (1 - alpha) + target * alpha
+
         return to_uint8(img)
 
 class Neon(ImageFilter):
